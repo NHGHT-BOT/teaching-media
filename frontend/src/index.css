@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+:root {
+  --color-primary: #0a6aa8;
+  --color-primary-hover: #08558a;
+  --color-navy: #0b3a5e;
+  --color-sky: #7dcbf2;
+  --color-sky-soft: #e8f5fd;
+  --color-white: #ffffff;
+  --color-text: #1f2d3a;
+  --color-text-muted: #4f6272;
+  --color-border: #cfe3f1;
+  --color-input-border: #64808f;
+  --color-danger: #b42318;
+}
+
+@theme inline {
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-navy: var(--color-navy);
+  --color-sky: var(--color-sky);
+  --color-sky-soft: var(--color-sky-soft);
+  --color-border: var(--color-border);
+  --color-input-border: var(--color-input-border);
+  --color-danger: var(--color-danger);
+  --color-ink: var(--color-text);
+  --color-ink-muted: var(--color-text-muted);
+  --font-heading: "Noto Serif Thai", serif;
+  --font-body: "IBM Plex Sans Thai", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  background: var(--color-white);
+  color: var(--color-text);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
