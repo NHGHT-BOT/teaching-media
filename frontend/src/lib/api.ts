@@ -24,6 +24,54 @@ export type AuthSession = {
 
 export type GradeStage = 'primary' | 'secondary'
 
+export type PublicSubject = {
+  id: number
+  name: string
+  description: string | null
+  sort_order: number
+}
+
+export type PublicGrade = {
+  id: number
+  name: string
+  short_name: string
+  stage: GradeStage
+  sort_order: number
+}
+
+export type PublicMediaGrade = {
+  id: number
+  name: string
+  short_name: string
+  stage: GradeStage
+}
+
+export type PublicMediaItem = {
+  id: number
+  slug: string
+  title: string
+  summary: string | null
+  subject_id: number
+  subject_name: string
+  grades: PublicMediaGrade[]
+  cover_image_id: number | null
+  has_webapp: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type PaginationMeta = {
+  page: number
+  per_page: number
+  total: number
+  total_pages: number
+}
+
+export type PublicMediaListResponse = {
+  items: PublicMediaItem[]
+  pagination: PaginationMeta
+}
+
 export type AdminSubject = {
   id: number
   name: string
@@ -118,6 +166,10 @@ export class ApiError extends Error {
 
 export function apiUrl(path: string): string {
   return `${import.meta.env.BASE_URL}api/${path.replace(/^\/+/, '')}`
+}
+
+export function brandUrl(file: string): string {
+  return `${import.meta.env.BASE_URL}brand/${file.replace(/^\/+/, '')}`
 }
 
 type Options = {

@@ -15,6 +15,7 @@ require_once __DIR__ . '/src/AdminTaxonomy.php';
 require_once __DIR__ . '/src/AdminUsers.php';
 require_once __DIR__ . '/src/AdminMedia.php';
 require_once __DIR__ . '/src/MediaFiles.php';
+require_once __DIR__ . '/src/PublicMedia.php';
 
 use App\AdminMedia;
 use App\AdminTaxonomy;
@@ -23,6 +24,7 @@ use App\Auth;
 use App\Config;
 use App\Database;
 use App\MediaFiles;
+use App\PublicMedia;
 use App\Request;
 use App\Response;
 
@@ -81,6 +83,13 @@ if ($path === '/api/grades') {
         Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET']);
     }
     Response::json(['items' => AdminTaxonomy::publicGrades(Database::connection())]);
+}
+
+if ($path === '/api/media') {
+    if ($method !== 'GET') {
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET']);
+    }
+    Response::json(PublicMedia::listMedia(Database::connection(), $_GET));
 }
 
 if (preg_match('#^/api/images/([1-9][0-9]*)$#', $path, $matches) === 1) {

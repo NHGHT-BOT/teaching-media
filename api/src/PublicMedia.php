@@ -1,0 +1,230 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+final class PublicMedia
+{
+    private const DEFAULT_PER_PAGE = 12;
+    private const MAX_PER_PAGE = 24;
+    private const MAX_QUERY_LENGTH = 200;
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array{items: array<int, array<string, mixed>>, pagination: array<string, int>}
+     */
+    public static function listMedia(\PDO $pdo, array $query = []): array
+    {
+        $where = ["m.status = 'published'", 's.is_active = 1'];
+        /** @var array<string, array{0: mixed, 1: int}> $bindings */
+        $bindings = [];
+
+        if (isset($query['q']) && is_string($query['q'])) {
+            $trimmed = trim($query['q']);
+            if ($trimmed !== '') {
+                if (mb_strlen($trimmed, 'UTF-8') > self::MAX_QUERY_LENGTH) {
+                    $trimmed = mb_substr($trimmed, 0, self::MAX_QUERY_LENGTH, 'UTF-8');
+                }
+                $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $trimmed);
+                $like = '%' . $escaped . '%';
+                $where[] = "(m.title LIKE :q_title OR COALESCE(m.summary, '') LIKE :q_summary)";
+                $bindings[':q_title'] = [$like, \PDO::PARAM_STR];
+                $bindings[':q_summary'] = [$like, \PDO::PARAM_STR];
+            }
+        }
+
+        if (isset($query['subject']) && is_string($query['subject'])) {
+            $rawSubject = trim($query['subject']);
+            if ($rawSubject !== '') {
+                if (!ctype_digit($rawSubject) || (int) $rawSubject <= 0) {
+                    Response::json(['error' => 'รหัสกลุ่มสาระไม่ถูกต้อง'], 400);
+                }
+                $where[] = 'm.subject_id = :subject_id';
+                $bindings[':subject_id'] = [(int) $rawSubject, \PDO::PARAM_INT];
+            }
+        }
+
+        if (isset($query['grade']) && is_string($query['grade'])) {
+            $rawGrade = trim($query['grade']);
+            if ($rawGrade !== '') {
+                if (!ctype_digit($rawGrade) || (int) $rawGrade <= 0) {
+                    Response::json(['error' => 'รหัสระดับชั้นไม่ถูกต้อง'], 400);
+                }
+                $where[] = 'EXISTS (
+                    SELECT 1
+                    FROM media_grades mg
+                    INNER JOIN grade_levels g ON g.id = mg.grade_level_id
+                    WHERE mg.media_id = m.id
+                      AND mg.grade_level_id = :grade_id
+                      AND g.is_active = 1
+                )';
+                $bindings[':grade_id'] = [(int) $rawGrade, \PDO::PARAM_INT];
+            }
+        }
+
+        $page = 1;
+        if (isset($query['page']) && is_string($query['page'])) {
+            $rawPage = trim($query['page']);
+            if ($rawPage !== '') {
+                if (!ctype_digit($rawPage) || (int) $rawPage < 1) {
+                    Response::json(['error' => 'หมายเลขหน้าไม่ถูกต้อง'], 400);
+                }
+                $page = (int) $rawPage;
+            }
+        }
+
+        $perPage = self::DEFAULT_PER_PAGE;
+        if (isset($query['per_page']) && is_string($query['per_page'])) {
+            $rawPerPage = trim($query['per_page']);
+            if ($rawPerPage !== '') {
+                if (!ctype_digit($rawPerPage) || (int) $rawPerPage < 1 || (int) $rawPerPage > self::MAX_PER_PAGE) {
+                    Response::json(['error' => 'จำนวนรายการต่อหน้าไม่ถูกต้อง'], 400);
+                }
+                $perPage = (int) $rawPerPage;
+            }
+        }
+
+        $whereSql = implode(' AND ', $where);
+
+        $countStmt = $pdo->prepare(
+            "SELECT COUNT(*)
+             FROM media m
+             INNER JOIN subjects s ON s.id = m.subject_id
+             WHERE {$whereSql}"
+        );
+        foreach ($bindings as $key => [$value, $type]) {
+            $countStmt->bindValue($key, $value, $type);
+        }
+        $countStmt->execute();
+        $total = (int) $countStmt->fetchColumn();
+        $totalPages = $total === 0 ? 0 : (int) ceil($total / $perPage);
+        $offset = ($page - 1) * $perPage;
+
+        $rows = [];
+        if ($total > 0 && $offset < $total) {
+            $stmt = $pdo->prepare(
+                "SELECT m.id, m.slug, m.title, m.summary, m.subject_id, s.name AS subject_name,
+                        m.webapp_url, m.created_at, m.updated_at
+                 FROM media m
+                 INNER JOIN subjects s ON s.id = m.subject_id
+                 WHERE {$whereSql}
+                 ORDER BY m.created_at DESC, m.id DESC
+                 LIMIT :limit OFFSET :offset"
+            );
+            foreach ($bindings as $key => [$value, $type]) {
+                $stmt->bindValue($key, $value, $type);
+            }
+            $stmt->bindValue(':limit', $perPage, \PDO::PARAM_INT);
+            $stmt->bindValue(':offset', $offset, \PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll();
+        }
+
+        $mediaIds = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+        $gradesByMedia = self::loadActiveGradesByMediaIds($pdo, $mediaIds);
+        $coversByMedia = self::loadCoverImageIds($pdo, $mediaIds);
+
+        $items = array_map(static function (array $row) use ($gradesByMedia, $coversByMedia): array {
+            $id = (int) $row['id'];
+            return [
+                'id' => $id,
+                'slug' => (string) $row['slug'],
+                'title' => (string) $row['title'],
+                'summary' => $row['summary'] !== null ? (string) $row['summary'] : null,
+                'subject_id' => (int) $row['subject_id'],
+                'subject_name' => (string) $row['subject_name'],
+                'grades' => $gradesByMedia[$id] ?? [],
+                'cover_image_id' => $coversByMedia[$id] ?? null,
+                'has_webapp' => $row['webapp_url'] !== null && trim((string) $row['webapp_url']) !== '',
+                'created_at' => (string) $row['created_at'],
+                'updated_at' => (string) $row['updated_at'],
+            ];
+        }, $rows);
+
+        return [
+            'items' => $items,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => $totalPages,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<int, int> $mediaIds
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    private static function loadActiveGradesByMediaIds(\PDO $pdo, array $mediaIds): array
+    {
+        if ($mediaIds === []) {
+            return [];
+        }
+        $placeholders = [];
+        foreach (array_values($mediaIds) as $idx => $_) {
+            $placeholders[] = ':mg' . $idx;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT mg.media_id, g.id, g.name, g.short_name, g.stage
+             FROM media_grades mg
+             INNER JOIN grade_levels g ON g.id = mg.grade_level_id
+             WHERE g.is_active = 1
+               AND mg.media_id IN (' . implode(', ', $placeholders) . ')
+             ORDER BY g.sort_order ASC, g.id ASC'
+        );
+        foreach (array_values($mediaIds) as $idx => $mediaId) {
+            $stmt->bindValue(':mg' . $idx, $mediaId, \PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $grouped = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $mid = (int) $row['media_id'];
+            $grouped[$mid][] = [
+                'id' => (int) $row['id'],
+                'name' => (string) $row['name'],
+                'short_name' => (string) $row['short_name'],
+                'stage' => (string) $row['stage'],
+            ];
+        }
+        return $grouped;
+    }
+
+    /**
+     * @param array<int, int> $mediaIds
+     * @return array<int, int>
+     */
+    private static function loadCoverImageIds(\PDO $pdo, array $mediaIds): array
+    {
+        if ($mediaIds === []) {
+            return [];
+        }
+        $placeholders = [];
+        foreach (array_values($mediaIds) as $idx => $_) {
+            $placeholders[] = ':ci' . $idx;
+        }
+        $stmt = $pdo->prepare(
+            "SELECT id, media_id
+             FROM media_files
+             WHERE kind = 'image'
+               AND is_active = 1
+               AND media_id IN (" . implode(', ', $placeholders) . ')
+             ORDER BY sort_order ASC, id ASC'
+        );
+        foreach (array_values($mediaIds) as $idx => $mediaId) {
+            $stmt->bindValue(':ci' . $idx, $mediaId, \PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $covers = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $mid = (int) $row['media_id'];
+            if (!array_key_exists($mid, $covers)) {
+                $covers[$mid] = (int) $row['id'];
+            }
+        }
+        return $covers;
+    }
+}
