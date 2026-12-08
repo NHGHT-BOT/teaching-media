@@ -1,4 +1,5 @@
 config.php
+!api/src/Config.php
 storage/
 node_modules/
 dist/
