@@ -33,7 +33,7 @@ export default function AdminLayout() {
               }`
             }
           >
-            หน้าหลักผู้ดูแล
+            แดชบอร์ด
           </NavLink>
           <NavLink
             to="/admin/media"

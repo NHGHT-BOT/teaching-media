@@ -11,6 +11,25 @@ final class Config
 
     private static ?string $loadedPath = null;
 
+    private static function env(string $name): ?string
+    {
+        $candidates = [
+            getenv($name),
+            $_ENV[$name] ?? null,
+            $_SERVER[$name] ?? null,
+            $_SERVER['REDIRECT_' . $name] ?? null,
+        ];
+        foreach ($candidates as $val) {
+            if (is_string($val)) {
+                $trimmed = trim($val);
+                if ($trimmed !== '') {
+                    return $trimmed;
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -21,8 +40,8 @@ final class Config
         }
 
         $path = null;
-        $env = getenv('TEACHING_MEDIA_CONFIG');
-        if (is_string($env) && $env !== '') {
+        $env = self::env('TEACHING_MEDIA_CONFIG');
+        if ($env !== null) {
             if (!is_file($env)) {
                 throw new \RuntimeException('Configured config file not found.');
             }
@@ -94,12 +113,34 @@ final class Config
         return $normalized !== [] ? $normalized : ['*.github.io', 'sites.google.com'];
     }
 
+    public static function consentVersion(): string
+    {
+        $config = self::load();
+        $security = $config['security'] ?? null;
+        $app = $config['app'] ?? null;
+
+        $raw = null;
+        if (is_array($security) && isset($security['consent_version'])) {
+            $raw = $security['consent_version'];
+        } elseif (is_array($app) && isset($app['consent_version'])) {
+            $raw = $app['consent_version'];
+        }
+
+        if (is_string($raw)) {
+            $trimmed = trim($raw);
+            if ($trimmed !== '' && mb_strlen($trimmed, 'UTF-8') <= 20) {
+                return $trimmed;
+            }
+        }
+        return '1.0';
+    }
+
     public static function storageDir(): string
     {
         $config = self::load();
         $dir = null;
-        $env = getenv('TEACHING_MEDIA_STORAGE');
-        if (is_string($env) && $env !== '') {
+        $env = self::env('TEACHING_MEDIA_STORAGE');
+        if ($env !== null) {
             $dir = $env;
         } else {
             $upload = $config['upload'] ?? null;
@@ -159,16 +200,18 @@ final class Config
 
     public static function basePath(): string
     {
-        $base = getenv('APP_BASE_PATH');
-        if (!is_string($base) || trim($base, '/ ') === '') {
-            try {
-                $app = self::load()['app'] ?? [];
-                $base = is_array($app) ? (string) ($app['base_path'] ?? '') : '';
-            } catch (\Throwable) {
-                $base = '';
-            }
+        $envBase = self::env('APP_BASE_PATH');
+        if ($envBase !== null) {
+            $trimmed = trim($envBase, '/ ');
+            return $trimmed === '' ? '' : '/' . $trimmed;
         }
-        $base = trim($base, '/ ');
-        return $base === '' ? '' : '/' . $base;
+        try {
+            $app = self::load()['app'] ?? [];
+            $cfgBase = is_array($app) ? (string) ($app['base_path'] ?? '') : '';
+        } catch (\Throwable) {
+            $cfgBase = '';
+        }
+        $trimmed = trim($cfgBase, '/ ');
+        return $trimmed === '' ? '' : '/' . $trimmed;
     }
 }

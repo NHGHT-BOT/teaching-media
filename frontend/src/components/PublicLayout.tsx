@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { SITE_CONTENT } from '../content/siteContent'
 import { useAuth } from '../contexts/AuthContext'
-import { brandUrl } from '../lib/api'
+import { brandUrl, recordPublicVisit } from '../lib/api'
 
 type NavItem = {
   label: string
@@ -21,6 +21,10 @@ export default function PublicLayout() {
   const { status: authStatus } = useAuth()
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    recordPublicVisit()
+  }, [])
 
   useEffect(() => {
     setMenuOpen(false)

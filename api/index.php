@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Bangkok');
 ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 
 require_once __DIR__ . '/src/Response.php';
@@ -14,15 +15,19 @@ require_once __DIR__ . '/src/Auth.php';
 require_once __DIR__ . '/src/AdminTaxonomy.php';
 require_once __DIR__ . '/src/AdminUsers.php';
 require_once __DIR__ . '/src/AdminMedia.php';
+require_once __DIR__ . '/src/AdminStats.php';
 require_once __DIR__ . '/src/MediaFiles.php';
 require_once __DIR__ . '/src/PublicMedia.php';
+require_once __DIR__ . '/src/Downloads.php';
 
 use App\AdminMedia;
+use App\AdminStats;
 use App\AdminTaxonomy;
 use App\AdminUsers;
 use App\Auth;
 use App\Config;
 use App\Database;
+use App\Downloads;
 use App\MediaFiles;
 use App\PublicMedia;
 use App\Request;
@@ -92,11 +97,53 @@ if ($path === '/api/media') {
     Response::json(PublicMedia::listMedia(Database::connection(), $_GET));
 }
 
+if (str_starts_with($path, '/api/media/')) {
+    if ($method !== 'GET') {
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET']);
+    }
+    $rawSlug = rawurldecode(substr($path, strlen('/api/media/')));
+    Response::json(
+        PublicMedia::getMediaBySlug(Database::connection(), $rawSlug),
+        200,
+        ['Cache-Control' => 'no-store']
+    );
+}
+
+if ($path === '/api/visits') {
+    if ($method !== 'POST') {
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'POST']);
+    }
+    Response::json(
+        PublicMedia::recordSiteVisit(Database::connection()),
+        200,
+        ['Cache-Control' => 'no-store']
+    );
+}
+
 if (preg_match('#^/api/images/([1-9][0-9]*)$#', $path, $matches) === 1) {
     if (!in_array($method, ['GET', 'HEAD'], true)) {
         Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET, HEAD']);
     }
     MediaFiles::servePublicImage(Database::connection(), (int) $matches[1], $method);
+}
+
+if ($path === '/api/downloads') {
+    if ($method !== 'POST') {
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'POST', 'Cache-Control' => 'no-store']);
+    }
+    Response::json(
+        Downloads::createDownload(Database::connection(), Request::jsonBody()),
+        201,
+        ['Cache-Control' => 'no-store']
+    );
+}
+
+if (str_starts_with($path, '/api/files/')) {
+    if (!in_array($method, ['GET', 'HEAD'], true)) {
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET, HEAD', 'Cache-Control' => 'no-store']);
+    }
+    $rawToken = rawurldecode(substr($path, strlen('/api/files/')));
+    Downloads::serveByToken(Database::connection(), $rawToken, $method);
 }
 
 if ($path === '/api/auth/login') {
@@ -252,6 +299,27 @@ if ($path === '/api/admin' || str_starts_with($path, '/api/admin/')) {
             );
         }
         Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'PATCH'] + $noStore);
+    }
+
+    if ($path === '/api/admin/stats') {
+        if ($method === 'GET') {
+            Response::json(AdminStats::getStats($pdo, $_GET), 200, $noStore);
+        }
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET'] + $noStore);
+    }
+
+    if ($path === '/api/admin/downloads') {
+        if ($method === 'GET') {
+            Response::json(AdminStats::listDownloads($pdo, $_GET), 200, $noStore);
+        }
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET'] + $noStore);
+    }
+
+    if ($path === '/api/admin/downloads.csv') {
+        if ($method === 'GET') {
+            AdminStats::exportDownloadsCsv($pdo, $_GET);
+        }
+        Response::json(['error' => 'Method not allowed'], 405, ['Allow' => 'GET'] + $noStore);
     }
 
     if ($path === '/api/admin/users') {

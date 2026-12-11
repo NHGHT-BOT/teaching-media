@@ -1,0 +1,32 @@
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+# ปิดกั้นไฟล์ซ่อน เช่น .htaccess, .env*
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # คำนวณ base URI ของโฟลเดอร์ api อัตโนมัติ (รองรับทั้งรากโดเมน โฟลเดอร์ย่อย และ Alias)
+    RewriteCond %{REQUEST_URI}::$0 ^(/.+)/(.*)::\2$
+    RewriteRule .* - [E=BASE:%1]
+
+    # ปิดกั้นโฟลเดอร์และไฟล์ซ่อน
+    RewriteRule (?:^|/)\.(?!well-known(?:/|$)) - [F,L]
+
+    # ห้ามเข้าถึงโค้ดภายใน api/src/ โดยตรง
+    RewriteRule ^src(?:/|$) - [F,L,NC]
+
+    # ส่งทุกเส้นทางภายใต้ api/ ที่ไม่ใช่ไฟล์หรือโฟลเดอร์จริงเข้า index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ %{ENV:BASE}/index.php [QSA,L]
+</IfModule>

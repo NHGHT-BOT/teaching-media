@@ -18,6 +18,8 @@ return [
         'hmac_secret' => 'change-this-to-a-random-64-char-hex-secret',
         // โดเมนที่อนุญาตสำหรับลิงก์เว็บแอป (webapp_url) รองรับ wildcard เช่น *.github.io
         'allowed_webapp_hosts' => ['*.github.io', 'sites.google.com'],
+        // รุ่นของข้อความยินยอมที่บันทึกลง download_logs.consent_version (ยาวไม่เกิน 20 ตัวอักษร)
+        'consent_version' => '1.0',
     ],
     'upload' => [
         // โฟลเดอร์เก็บไฟล์อัปโหลด (บนเซิร์ฟเวอร์จริงต้องอยู่นอก web root เช่นเดียวกับ config.php)

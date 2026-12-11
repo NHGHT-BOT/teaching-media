@@ -11,6 +11,7 @@ import AdminMediaPage from './pages/AdminMediaPage'
 import AdminSubjectsPage from './pages/AdminSubjectsPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import HomePage from './pages/HomePage'
+import MediaDetailPage from './pages/MediaDetailPage'
 import PrivacyPage from './pages/PrivacyPage'
 import SearchPage from './pages/SearchPage'
 
@@ -45,6 +46,7 @@ export default function App() {
           <Route element={<PublicLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/media/:slug" element={<MediaDetailPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>

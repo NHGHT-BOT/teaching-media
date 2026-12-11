@@ -136,7 +136,9 @@ final class PublicMedia
                 'subject_name' => (string) $row['subject_name'],
                 'grades' => $gradesByMedia[$id] ?? [],
                 'cover_image_id' => $coversByMedia[$id] ?? null,
-                'has_webapp' => $row['webapp_url'] !== null && trim((string) $row['webapp_url']) !== '',
+                'has_webapp' => AdminMedia::sanitizePublicWebappUrl(
+                    $row['webapp_url'] !== null ? (string) $row['webapp_url'] : null
+                ) !== null,
                 'created_at' => (string) $row['created_at'],
                 'updated_at' => (string) $row['updated_at'],
             ];
@@ -151,6 +153,135 @@ final class PublicMedia
                 'total_pages' => $totalPages,
             ],
         ];
+    }
+
+    /**
+     * ดึงรายละเอียดสื่อที่เผยแพร่ตาม slug และนับยอดเปิดดูรายวัน
+     *
+     * @return array{item: array<string, mixed>}
+     */
+    public static function getMediaBySlug(\PDO $pdo, string $rawSlug): array
+    {
+        $noStore = ['Cache-Control' => 'no-store'];
+        $slug = strtolower(trim($rawSlug));
+        if ($slug === '' || strlen($slug) > 191 || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+            Response::json(['error' => 'ไม่พบสื่อที่ต้องการ'], 404, $noStore);
+        }
+
+        $stmt = $pdo->prepare(
+            "SELECT m.id, m.slug, m.title, m.summary, m.precautions, m.how_to_use,
+                    m.youtube_url, m.webapp_url, m.subject_id, s.name AS subject_name,
+                    m.created_at, m.updated_at
+             FROM media m
+             INNER JOIN subjects s ON s.id = m.subject_id
+             WHERE m.slug = :slug
+               AND m.status = 'published'
+               AND s.is_active = 1
+             LIMIT 1"
+        );
+        $stmt->execute([':slug' => $slug]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            Response::json(['error' => 'ไม่พบสื่อที่ต้องการ'], 404, $noStore);
+        }
+
+        $mediaId = (int) $row['id'];
+
+        $viewStmt = $pdo->prepare(
+            'INSERT INTO media_views (media_id, view_date, view_count)
+             VALUES (:media_id, :view_date, 1)
+             ON DUPLICATE KEY UPDATE view_count = view_count + 1'
+        );
+        $viewStmt->execute([
+            ':media_id' => $mediaId,
+            ':view_date' => date('Y-m-d'),
+        ]);
+
+        $gradesByMedia = self::loadActiveGradesByMediaIds($pdo, [$mediaId]);
+
+        $fileStmt = $pdo->prepare(
+            'SELECT id, kind, original_name, mime_type, size_bytes, sort_order
+             FROM media_files
+             WHERE media_id = :media_id
+               AND is_active = 1
+             ORDER BY sort_order ASC, id ASC'
+        );
+        $fileStmt->execute([':media_id' => $mediaId]);
+
+        $images = [];
+        $files = [];
+        foreach ($fileStmt->fetchAll() as $fileRow) {
+            $kind = (string) $fileRow['kind'];
+            if ($kind === 'image') {
+                $images[] = [
+                    'id' => (int) $fileRow['id'],
+                    'original_name' => (string) $fileRow['original_name'],
+                    'mime_type' => (string) $fileRow['mime_type'],
+                    'size_bytes' => (int) $fileRow['size_bytes'],
+                    'sort_order' => (int) $fileRow['sort_order'],
+                ];
+            } elseif (in_array($kind, ['manual', 'lesson_plan', 'material'], true)) {
+                $files[] = [
+                    'id' => (int) $fileRow['id'],
+                    'kind' => $kind,
+                    'original_name' => (string) $fileRow['original_name'],
+                    'mime_type' => (string) $fileRow['mime_type'],
+                    'size_bytes' => (int) $fileRow['size_bytes'],
+                    'sort_order' => (int) $fileRow['sort_order'],
+                ];
+            }
+        }
+
+        $rawYoutubeUrl = $row['youtube_url'] !== null ? (string) $row['youtube_url'] : null;
+        $youtubeVideoId = AdminMedia::extractYoutubeVideoId($rawYoutubeUrl);
+        $youtubeUrl = $youtubeVideoId !== null && $rawYoutubeUrl !== null ? trim($rawYoutubeUrl) : null;
+        $webappUrl = AdminMedia::sanitizePublicWebappUrl(
+            $row['webapp_url'] !== null ? (string) $row['webapp_url'] : null
+        );
+
+        return [
+            'item' => [
+                'id' => $mediaId,
+                'slug' => (string) $row['slug'],
+                'title' => (string) $row['title'],
+                'summary' => $row['summary'] !== null ? (string) $row['summary'] : null,
+                'precautions' => $row['precautions'] !== null ? (string) $row['precautions'] : null,
+                'how_to_use' => $row['how_to_use'] !== null ? (string) $row['how_to_use'] : null,
+                'youtube_url' => $youtubeUrl,
+                'youtube_video_id' => $youtubeVideoId,
+                'webapp_url' => $webappUrl,
+                'subject_id' => (int) $row['subject_id'],
+                'subject_name' => (string) $row['subject_name'],
+                'grades' => $gradesByMedia[$mediaId] ?? [],
+                'images' => $images,
+                'files' => $files,
+                'created_at' => (string) $row['created_at'],
+                'updated_at' => (string) $row['updated_at'],
+            ],
+        ];
+    }
+
+    /**
+     * บันทึกผู้เข้าชมเว็บไซต์ไม่ซ้ำรายวัน (เก็บเฉพาะค่า HMAC-SHA256)
+     *
+     * @return array{ok: bool}
+     */
+    public static function recordSiteVisit(\PDO $pdo): array
+    {
+        $visitDate = date('Y-m-d');
+        $ua = substr(trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 300);
+        $visitorHash = hash_hmac('sha256', Request::clientIp() . '|' . $ua, Config::hmacSecret());
+
+        $stmt = $pdo->prepare(
+            'INSERT IGNORE INTO site_visits (visit_date, visitor_hash)
+             VALUES (:visit_date, :visitor_hash)'
+        );
+        $stmt->execute([
+            ':visit_date' => $visitDate,
+            ':visitor_hash' => $visitorHash,
+        ]);
+
+        return ['ok' => true];
     }
 
     /**

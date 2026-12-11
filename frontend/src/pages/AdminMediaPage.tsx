@@ -21,6 +21,20 @@ const STATUS_BADGE: Record<MediaStatus, string> = {
   hidden: 'border border-border bg-white text-ink-muted',
 }
 
+function safeHttpsUrl(raw: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed.toLowerCase().startsWith('https://')) {
+    return null
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' ? parsed.toString() : null
+  } catch {
+    return null
+  }
+}
+
 export default function AdminMediaPage() {
   const { csrfToken, refresh } = useAuth()
   const [items, setItems] = useState<AdminMedia[]>([])
@@ -245,19 +259,26 @@ export default function AdminMediaPage() {
                     {' · '}
                     ไฟล์ประกอบ {item.file_count} ไฟล์
                   </p>
-                  {item.webapp_url && (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      เว็บแอป:{' '}
-                      <a
-                        href={item.webapp_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary underline break-all"
-                      >
-                        {item.webapp_url}
-                      </a>
-                    </p>
-                  )}
+                  {item.webapp_url && (() => {
+                    const safeUrl = safeHttpsUrl(item.webapp_url)
+                    return (
+                      <p className="mt-1 text-sm text-ink-muted">
+                        เว็บแอป:{' '}
+                        {safeUrl ? (
+                          <a
+                            href={safeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary underline break-all"
+                          >
+                            {item.webapp_url}
+                          </a>
+                        ) : (
+                          <span className="break-all">{item.webapp_url}</span>
+                        )}
+                      </p>
+                    )
+                  })()}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

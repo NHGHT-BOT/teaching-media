@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import MediaCard from '../components/MediaCard'
+import SubjectCard from '../components/SubjectCard'
 import { SITE_CONTENT } from '../content/siteContent'
 import {
   ApiError,
@@ -11,7 +12,6 @@ import {
   type PublicMediaListResponse,
   type PublicSubject,
 } from '../lib/api'
-import { getSubjectInitial } from '../lib/format'
 
 function HeroDecorativeCards() {
   return (
@@ -243,25 +243,9 @@ export default function HomePage() {
               ยังไม่มีกลุ่มสาระการเรียนรู้ที่เปิดใช้งานในขณะนี้
             </div>
           ) : !error ? (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 min-[900px]:grid-cols-3">
+            <div className="mt-6 grid gap-4 min-[640px]:grid-cols-2 min-[900px]:grid-cols-3">
               {subjects.map((subject) => (
-                <Link
-                  key={subject.id}
-                  to={`/search?subject=${subject.id}`}
-                  className="group flex min-h-[76px] items-center gap-4 rounded-[16px] border border-border bg-white p-4 transition-colors hover:border-primary"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-sky-soft font-heading text-[20px] font-bold text-navy"
-                  >
-                    {getSubjectInitial(subject.name)}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block font-medium text-navy transition-colors group-hover:text-primary">
-                      {subject.name}
-                    </span>
-                  </span>
-                </Link>
+                <SubjectCard key={subject.id} subject={subject} />
               ))}
             </div>
           ) : null}

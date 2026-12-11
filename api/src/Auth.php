@@ -66,19 +66,33 @@ final class Auth
     private static function limitFor(\PDO $pdo, string $column, string $value): ?int
     {
         $column = $column === 'ip_hash' ? 'ip_hash' : 'username';
+        $windowSeconds = self::LOCKOUT_MINUTES * 60;
+        $lookbackMinutes = self::LOCKOUT_MINUTES * 2;
         $stmt = $pdo->prepare(
             "SELECT UNIX_TIMESTAMP(attempted_at) AS ts, UNIX_TIMESTAMP(NOW()) AS now_ts
              FROM login_attempts
-             WHERE {$column} = :v AND attempted_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
-             ORDER BY attempted_at DESC LIMIT 5"
+             WHERE {$column} = :v AND attempted_at >= DATE_SUB(NOW(), INTERVAL {$lookbackMinutes} MINUTE)
+             ORDER BY attempted_at DESC, id DESC LIMIT " . self::MAX_LOGIN_ATTEMPTS
         );
         $stmt->execute([':v' => $value]);
         $rows = $stmt->fetchAll();
         if (count($rows) < self::MAX_LOGIN_ATTEMPTS) {
             return null;
         }
-        $last = $rows[self::MAX_LOGIN_ATTEMPTS - 1];
-        return max(1, min(900, ((int) $last['ts'] + 900) - (int) $last['now_ts']));
+        $latestTs = (int) $rows[0]['ts'];
+        $oldestOfFiveTs = (int) $rows[self::MAX_LOGIN_ATTEMPTS - 1]['ts'];
+        $nowTs = (int) $rows[0]['now_ts'];
+
+        if (($latestTs - $oldestOfFiveTs) > $windowSeconds) {
+            return null;
+        }
+
+        $remaining = ($latestTs + $windowSeconds) - $nowTs;
+        if ($remaining <= 0) {
+            return null;
+        }
+
+        return min($windowSeconds, $remaining);
     }
 
     public static function checkRateLimit(\PDO $pdo, string $normalizedUser, string $ipHash): ?int

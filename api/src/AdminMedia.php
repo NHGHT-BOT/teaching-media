@@ -560,29 +560,23 @@ final class AdminMedia
         return $stmt->fetch() !== false;
     }
 
-    private static function validateYoutubeUrl(mixed $value): ?string
+    public static function extractYoutubeVideoId(?string $url): ?string
     {
-        if ($value === null) {
+        if ($url === null) {
             return null;
         }
-        if (!is_string($value)) {
-            Response::json(['error' => 'ลิงก์ YouTube ต้องเป็นข้อความ'], 400, self::NO_STORE);
-        }
-        $trimmed = trim($value);
-        if ($trimmed === '') {
+        $trimmed = trim($url);
+        if ($trimmed === '' || strlen($trimmed) > 500 || str_contains($trimmed, '\\') || preg_match('/[\s\x00-\x1F\x7F]/', $trimmed) === 1) {
             return null;
-        }
-        if (strlen($trimmed) > 500 || preg_match('/\s/', $trimmed) === 1) {
-            Response::json(['error' => 'ลิงก์ YouTube ไม่ถูกต้องหรือยาวเกิน 500 ตัวอักษร'], 400, self::NO_STORE);
         }
 
         $parts = parse_url($trimmed);
         if (!is_array($parts)) {
-            Response::json(['error' => 'ลิงก์ YouTube ไม่ถูกต้อง'], 400, self::NO_STORE);
+            return null;
         }
         $scheme = strtolower((string) ($parts['scheme'] ?? ''));
         if (!in_array($scheme, ['https', 'http'], true) || isset($parts['user']) || isset($parts['pass'])) {
-            Response::json(['error' => 'ลิงก์ YouTube ต้องเป็น URL http/https ที่ถูกต้อง'], 400, self::NO_STORE);
+            return null;
         }
 
         $host = strtolower((string) ($parts['host'] ?? ''));
@@ -604,6 +598,66 @@ final class AdminMedia
         }
 
         if (!is_string($videoId) || preg_match('/^[A-Za-z0-9_-]{11}$/', $videoId) !== 1) {
+            return null;
+        }
+
+        return $videoId;
+    }
+
+    public static function sanitizePublicWebappUrl(?string $url): ?string
+    {
+        if ($url === null) {
+            return null;
+        }
+        $trimmed = trim($url);
+        if ($trimmed === '' || strlen($trimmed) > 500 || str_contains($trimmed, '\\') || preg_match('/[\s\x00-\x1F\x7F]/', $trimmed) === 1) {
+            return null;
+        }
+
+        $parts = parse_url($trimmed);
+        if (!is_array($parts)) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        if ($scheme !== 'https' || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if ($host === '' || !self::isAllowedWebappHost($host, Config::allowedWebappHosts())) {
+            return null;
+        }
+
+        return $trimmed;
+    }
+
+    private static function validateYoutubeUrl(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (!is_string($value)) {
+            Response::json(['error' => 'ลิงก์ YouTube ต้องเป็นข้อความ'], 400, self::NO_STORE);
+        }
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return null;
+        }
+        if (strlen($trimmed) > 500 || preg_match('/[\s\x00-\x1F\x7F]/', $trimmed) === 1) {
+            Response::json(['error' => 'ลิงก์ YouTube ไม่ถูกต้องหรือยาวเกิน 500 ตัวอักษร'], 400, self::NO_STORE);
+        }
+
+        $parts = parse_url($trimmed);
+        if (!is_array($parts)) {
+            Response::json(['error' => 'ลิงก์ YouTube ไม่ถูกต้อง'], 400, self::NO_STORE);
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        if (!in_array($scheme, ['https', 'http'], true) || isset($parts['user']) || isset($parts['pass'])) {
+            Response::json(['error' => 'ลิงก์ YouTube ต้องเป็น URL http/https ที่ถูกต้อง'], 400, self::NO_STORE);
+        }
+
+        if (self::extractYoutubeVideoId($trimmed) === null) {
             Response::json(['error' => 'ลิงก์ YouTube ไม่ถูกต้อง ไม่สามารถแยก Video ID ได้'], 400, self::NO_STORE);
         }
 
@@ -622,7 +676,7 @@ final class AdminMedia
         if ($trimmed === '') {
             return null;
         }
-        if (strlen($trimmed) > 500 || preg_match('/[\s\x00-\x1F\x7F]/', $trimmed) === 1) {
+        if (strlen($trimmed) > 500 || str_contains($trimmed, '\\') || preg_match('/[\s\x00-\x1F\x7F]/', $trimmed) === 1) {
             Response::json(['error' => 'ลิงก์เว็บแอปไม่ถูกต้องหรือยาวเกิน 500 ตัวอักษร'], 400, self::NO_STORE);
         }
 
@@ -656,6 +710,12 @@ final class AdminMedia
      */
     private static function isAllowedWebappHost(string $host, array $allowedPatterns): bool
     {
+        if (
+            strlen($host) > 253
+            || preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/', $host) !== 1
+        ) {
+            return false;
+        }
         foreach ($allowedPatterns as $pattern) {
             $pattern = strtolower(trim($pattern));
             if ($pattern === '') {

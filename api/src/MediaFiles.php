@@ -464,8 +464,15 @@ final class MediaFiles
     {
         $stmt = $pdo->prepare(
             "SELECT mf.stored_name, mf.mime_type, mf.original_name
-             FROM media_files mf INNER JOIN media m ON m.id = mf.media_id
-             WHERE mf.id = :id AND mf.kind = 'image' AND mf.is_active = 1 AND m.status = 'published' LIMIT 1"
+             FROM media_files mf
+             INNER JOIN media m ON m.id = mf.media_id
+             INNER JOIN subjects s ON s.id = m.subject_id
+             WHERE mf.id = :id
+               AND mf.kind = 'image'
+               AND mf.is_active = 1
+               AND m.status = 'published'
+               AND s.is_active = 1
+             LIMIT 1"
         );
         $stmt->execute([':id' => $fileId]);
         $row = $stmt->fetch();

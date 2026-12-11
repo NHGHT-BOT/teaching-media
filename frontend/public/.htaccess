@@ -1,0 +1,42 @@
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+
+# ปิดกั้นไฟล์ซ่อน เช่น .env*, .git*, .htaccess
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # คำนวณ base URI อัตโนมัติ รองรับทั้งรากโดเมน โฟลเดอร์ย่อย และ Alias
+    RewriteCond %{REQUEST_URI}::$0 ^(/.+)/(.*)::\2$
+    RewriteRule .* - [E=BASE:%1]
+
+    # ปิดกั้นโฟลเดอร์และไฟล์ซ่อน เช่น /.git/HEAD, /.env* (ยกเว้น /.well-known/)
+    RewriteRule (?:^|/)\.(?!well-known(?:/|$)) - [F,L]
+
+    # ปิดกั้นไฟล์/โฟลเดอร์สำคัญหากเผลอวางใน web root
+    RewriteRule ^(?:config(?:\.example)?\.php|storage|scripts|database|vendor)(?:/|$) - [F,L,NC]
+
+    # ส่งคำขอ /api และ /api/* ไปยัง front controller ของ API
+    RewriteRule ^api(?:/.*)?$ %{ENV:BASE}/api/index.php [QSA,L]
+
+    # ไฟล์หรือโฟลเดอร์ที่มีอยู่จริง (เช่น assets/, brand/, fonts/) ให้เสิร์ฟตรง
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # SPA fallback: เส้นทางของ React Router ส่งไป index.html
+    RewriteRule ^ %{ENV:BASE}/index.html [L]
+</IfModule>
