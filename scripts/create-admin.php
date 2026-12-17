@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// สร้างผู้ดูแลระดับ super_admin — รันผ่าน command line เท่านั้น
+// สร้างคำสั่ง SQL สำหรับเพิ่มผู้ดูแลระดับ super_admin — รันบนเครื่องผู้พัฒนาผ่าน command line เท่านั้น ไม่เชื่อมฐานข้อมูล
 // วิธีใช้: php scripts/create-admin.php  (สคริปต์จะถามรหัสผ่านตอนรัน และซ่อนตัวอักษรขณะพิมพ์)
 
 if (PHP_SAPI !== 'cli') {
@@ -16,12 +16,9 @@ if (PHP_SAPI !== 'cli') {
 
 date_default_timezone_set('Asia/Bangkok');
 
-require_once dirname(__DIR__) . '/api/src/Config.php';
-require_once dirname(__DIR__) . '/api/src/Database.php';
-
-use App\Database;
-
 const HIDE_FAIL_MESSAGE = 'ไม่สามารถซ่อนรหัสผ่านได้ หยุดการทำงานเพื่อความปลอดภัย';
+const MIN_PASSWORD_LENGTH = 10;
+const MAX_PASSWORD_LENGTH = 200;
 
 function fail(string $message): never
 {
@@ -40,7 +37,7 @@ if (!function_exists('stream_isatty') || !stream_isatty(STDIN)) {
 
 function readLinePrompt(string $prompt): string
 {
-    fwrite(STDOUT, $prompt);
+    fwrite(STDERR, $prompt);
     $line = fgets(STDIN);
     if ($line === false) {
         throw new RuntimeException('อ่านข้อมูลจากแป้นพิมพ์ไม่ได้');
@@ -124,28 +121,36 @@ PS;
     return $output;
 }
 
-try {
-    $pdo = Database::connection();
+function sqlQuote(string $value): string
+{
+    return "'" . strtr($value, [
+        '\\' => '\\\\',
+        "'" => "\\'",
+    ]) . "'";
+}
 
+try {
     $username = trim(readLinePrompt('ชื่อผู้ใช้ (username): '));
     if (preg_match('/^[a-zA-Z0-9._-]{3,100}$/', $username) !== 1) {
         fail('ชื่อผู้ใช้ต้องยาว 3-100 ตัวอักษร และใช้ได้เฉพาะ a-z A-Z 0-9 . _ -');
     }
 
-    $check = $pdo->prepare('SELECT id FROM admins WHERE username = :username LIMIT 1');
-    $check->execute([':username' => $username]);
-    if ($check->fetch() !== false) {
-        fail('มีชื่อผู้ใช้นี้อยู่ในระบบแล้ว');
-    }
-
     $fullName = trim(readLinePrompt('ชื่อ-นามสกุล: '));
-    if ($fullName === '' || mb_strlen($fullName, 'UTF-8') > 150) {
-        fail('ชื่อ-นามสกุลต้องไม่ว่าง และยาวไม่เกิน 150 ตัวอักษร');
+    if (
+        $fullName === ''
+        || !mb_check_encoding($fullName, 'UTF-8')
+        || mb_strlen($fullName, 'UTF-8') > 150
+        || preg_match('/[\x00-\x1F\x7F]/', $fullName) === 1
+    ) {
+        fail('ชื่อ-นามสกุลต้องเป็น UTF-8 ที่ถูกต้อง ไม่ว่าง ยาวไม่เกิน 150 ตัวอักษร และไม่มีอักขระควบคุม');
     }
 
     $password = readHiddenPassword('รหัสผ่าน (อย่างน้อย 10 ตัวอักษร, จะไม่แสดงบนจอ): ');
-    if (trim($password) === '' || mb_strlen($password, 'UTF-8') < 10) {
+    if (trim($password) === '' || mb_strlen($password, 'UTF-8') < MIN_PASSWORD_LENGTH) {
         fail('รหัสผ่านต้องยาวอย่างน้อย 10 ตัวอักษร');
+    }
+    if (mb_strlen($password, 'UTF-8') > MAX_PASSWORD_LENGTH) {
+        fail('รหัสผ่านต้องยาวไม่เกิน 200 ตัวอักษร');
     }
     $confirm = readHiddenPassword('ยืนยันรหัสผ่าน: ');
     if (!hash_equals($password, $confirm)) {
@@ -155,29 +160,18 @@ try {
     $hash = password_hash($password, PASSWORD_DEFAULT);
     unset($password, $confirm);
 
-    $insert = $pdo->prepare(
-        'INSERT INTO admins (username, full_name, password_hash, role, is_active)
-         VALUES (:username, :full_name, :password_hash, :role, :is_active)'
+    $sql = sprintf(
+        "INSERT INTO admins (username, full_name, password_hash, role, is_active)\nVALUES (%s, %s, %s, 'super_admin', 1);\n",
+        sqlQuote($username),
+        sqlQuote($fullName),
+        sqlQuote($hash)
     );
-    $insert->execute([
-        ':username' => $username,
-        ':full_name' => $fullName,
-        ':password_hash' => $hash,
-        ':role' => 'super_admin',
-        ':is_active' => 1,
-    ]);
 
-    echo "\nสร้างผู้ดูแลสำเร็จ\n";
-    echo 'ID: ' . $pdo->lastInsertId() . "\n";
-    echo 'username: ' . $username . "\n";
-    echo 'ชื่อ-นามสกุล: ' . $fullName . "\n";
-    echo "role: super_admin\n";
-} catch (PDOException $e) {
-    error_log((string) $e);
-    if ($e->getCode() === '23000') {
-        fail('มีชื่อผู้ใช้นี้อยู่ในระบบแล้ว');
-    }
-    fail('เชื่อมต่อหรือบันทึกฐานข้อมูลไม่สำเร็จ ตรวจสอบ config.php และ MySQL ว่าทำงานอยู่');
+    fwrite(
+        STDERR,
+        "\nคัดลอกคำสั่ง SQL ด้านล่างไปรันใน phpMyAdmin (แท็บ SQL ของฐานข้อมูล) และอย่าเก็บคำสั่งที่มี hash นี้ไว้ในที่สาธารณะ:\n\n"
+    );
+    fwrite(STDOUT, $sql);
 } catch (Throwable $e) {
     if ($e->getMessage() !== HIDE_FAIL_MESSAGE) {
         error_log((string) $e);

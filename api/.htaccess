@@ -28,5 +28,10 @@ DirectoryIndex index.php
     # ส่งทุกเส้นทางภายใต้ api/ ที่ไม่ใช่ไฟล์หรือโฟลเดอร์จริงเข้า index.php
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{ENV:BASE} !^$
     RewriteRule ^ %{ENV:BASE}/index.php [QSA,L]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [QSA,L]
 </IfModule>

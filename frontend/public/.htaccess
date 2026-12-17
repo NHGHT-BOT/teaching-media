@@ -30,7 +30,9 @@ DirectoryIndex index.html
     RewriteRule ^(?:config(?:\.example)?\.php|storage|scripts|database|vendor)(?:/|$) - [F,L,NC]
 
     # ส่งคำขอ /api และ /api/* ไปยัง front controller ของ API
+    RewriteCond %{ENV:BASE} !^$
     RewriteRule ^api(?:/.*)?$ %{ENV:BASE}/api/index.php [QSA,L]
+    RewriteRule ^api(?:/.*)?$ api/index.php [QSA,L]
 
     # ไฟล์หรือโฟลเดอร์ที่มีอยู่จริง (เช่น assets/, brand/, fonts/) ให้เสิร์ฟตรง
     RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -38,5 +40,7 @@ DirectoryIndex index.html
     RewriteRule ^ - [L]
 
     # SPA fallback: เส้นทางของ React Router ส่งไป index.html
+    RewriteCond %{ENV:BASE} !^$
     RewriteRule ^ %{ENV:BASE}/index.html [L]
+    RewriteRule ^ index.html [L]
 </IfModule>
